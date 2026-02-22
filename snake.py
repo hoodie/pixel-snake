@@ -30,7 +30,6 @@ BLUE = (0, 0, 255)
 
 APPLE_POS = (7, 7)  # 27
 
-
 START_SNAKE = [
     (1, 4),
     (1, 3),
@@ -87,6 +86,9 @@ def move_snake():
         SNAKE_SEGS.pop(-1)
     pass
 
+def turn():
+    (x, y) = SNAKE_DIRECTION
+    return (y, x)
 
 def seek(old_dir, apple_pos, head_pos):  # -> [int, int]
     dist_x = apple_pos[0] - head_pos[0]
@@ -105,6 +107,7 @@ def seek(old_dir, apple_pos, head_pos):  # -> [int, int]
             new_dir = (0, 1)
         else:
             new_dir = (0, -1)
+
     if (old_dir[0] == new_dir[0] == 0 or old_dir[1] == new_dir[1] == 0) and old_dir != new_dir:
         return old_dir
 
@@ -113,19 +116,35 @@ def seek(old_dir, apple_pos, head_pos):  # -> [int, int]
 
 def random_new_apple_pos():
     global APPLE_POS
-    APPLE_POS = (random.randrange(0, 7), random.randrange(0, 7))
+    # APPLE_POS = (random.randrange(0, 7), random.randrange(0, 7))
 
+    all_fields = [(x,y) for x in range(7) for y in range(7)]
+    free_field = list(filter(lambda f: f not in SNAKE_SEGS, all_fields))
+    APPLE_POS = random.choice(free_field)
+
+def snake_head():
+    return SNAKE_SEGS[0]
+
+def snake_tongue():
+    (px, py) = SNAKE_SEGS[0]
+    (dx,dy) = SNAKE_DIRECTION
+    return (px+dx, py+dy)
 
 def check_game_rules():
     global RUNNING
     global SNAKE_SEGS
-    if SNAKE_SEGS[0] in SNAKE_SEGS[1:]:
+    global SNAKE_DIRECTION
+
+    if snake_tongue() in SNAKE_SEGS[1:]:
+        SNAKE_DIRECTION = turn()
+
+    if snake_head() in SNAKE_SEGS[1:]:
         RUNNING = False
         # clear()
         pixels.show()
         SNAKE_SEGS = SNAKE_SEGS[-3:-1]
 
-    if SNAKE_SEGS[0] == APPLE_POS:
+    if snake_head() == APPLE_POS:
         random_new_apple_pos()
 
 def clear():
@@ -137,7 +156,7 @@ try:
         while RUNNING:
             # led.value = not led.value
             pixels.fill((0,0,1))
-            time.sleep(0.06)
+            time.sleep(0.3)
             # time.sleep(0.6)
             render_snake()
             render_apple()
