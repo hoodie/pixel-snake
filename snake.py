@@ -139,7 +139,7 @@ def check_game_rules():
         SNAKE_DIRECTION = turn()
 
     if snake_head() in SNAKE_SEGS[1:]:
-        RUNNING = False
+        # RUNNING = False
         # clear()
         pixels.show()
         SNAKE_SEGS = SNAKE_SEGS[-3:-1]
@@ -156,13 +156,14 @@ try:
         while RUNNING:
             # led.value = not led.value
             pixels.fill((0,0,1))
-            time.sleep(0.3)
+            time.sleep(0.1)
             # time.sleep(0.6)
             render_snake()
             render_apple()
             move_snake()
             SNAKE_DIRECTION = seek(SNAKE_DIRECTION, APPLE_POS, SNAKE_SEGS[0])
-            display.numbers(SNAKE_DIRECTION[0], SNAKE_DIRECTION[1])
+            display.number(len(SNAKE_SEGS))
+            # display.numbers(SNAKE_DIRECTION[0], SNAKE_DIRECTION[1])
             pixels.show()
 
             check_game_rules()
@@ -177,4 +178,5 @@ try:
 
 
 finally:
+    display.show("    ")
     pass
