@@ -19,10 +19,14 @@ pixels = NeoPixel(board.GP17, MATRIX_LEDS, auto_write=False)
 # Colors
 BLACK = (0, 0, 0)
 BACKGROUND = (0, 0, 1)
-SNAKE_BODY = (0, 6, 0)
-SNAKE_HEAD = (2, 6, 2)
-APPLE_RED = (5, 0, 0)
+SNAKE_BODY = (0, 60, 0)
+FADE_LENGTH = 6
+SNAKE_HEAD = (20, 60, 20)
+APPLE_RED = (25, 0, 0)
 
+BOARD_SIZE = 8
+
+START_DIRECTION = (1, 0)
 START_SNAKE = [
     (1, 4),
     (1, 3),
@@ -31,168 +35,139 @@ START_SNAKE = [
     (1, 0),
 ]
 
-SNAKE_SEGS = START_SNAKE[:]
 
-SNAKE_DIRECTION = (1, 0)
-START_DIRECTION = (1, 0)
+class Snake:
+    def __init__(self):
+        self.segments = START_SNAKE[:]
+        self.direction = START_DIRECTION
+        self.running = True
+        self.apple_pos = (7, 7)
+        self.apple_count = 10
+        self.sleep_time = 0.1
 
-RUNNING = True
+    @property
+    def head(self):
+        return self.segments[0]
 
-APPLE_POS = (7, 7)  # 27
-APPLE_COUNT = 10
+    @property
+    def tongue(self):
+        px, py = self.head
+        dx, dy = self.direction
+        return (px + dx, py + dy)
 
+    def set_pixel(self, pos, color):
+        x, y = pos
+        pixels[y * BOARD_SIZE + x] = color
 
-def clear():
-    for ix in range(MATRIX_LEDS):
-        pixels[ix] = BACKGROUND
+    def render_apple(self):
+        if self.apple_pos is not None:
+            self.set_pixel(self.apple_pos, APPLE_RED)
 
+    def render_snake(self):
+        print("\33c")
+        tail_start = len(self.segments) - FADE_LENGTH
+        for i, seg in enumerate(self.segments[1:]):
+            fade = max(i - tail_start, 0)
+            r, g, b = SNAKE_BODY
+            color = (max(r - fade, 0), max(g - fade, 1), max(b - fade, 0))
+            if color > BLACK:
+                self.set_pixel(seg, color)
+        self.set_pixel(self.head, SNAKE_HEAD)
 
-def render(pos, color):
-    (x, y) = pos
-    ix = y * 8 + x
+    def move(self):
+        hx, hy = self.head
+        dx, dy = self.direction
+        new_head = ((hx + dx) % BOARD_SIZE, (hy + dy) % BOARD_SIZE)
+        self.segments.insert(0, new_head)
+        if new_head != self.apple_pos:
+            self.segments.pop()
 
-    pixels[ix] = color
+    def turned(self):
+        x, y = self.direction
+        return (y, x)
 
+    def seek(self, apple_pos):
+        old_dir = self.direction
+        dist_x = apple_pos[0] - self.head[0]
+        dist_y = apple_pos[1] - self.head[1]
 
-def render_apple():
-    if APPLE_POS is not None:
-        render(APPLE_POS, APPLE_RED)
-
-
-def render_snake():
-    print("\33c")
-    for i, seg in enumerate(SNAKE_SEGS[1:]):
-        (r, g, b) = SNAKE_BODY
-        r = max(r - i * 1, 0)
-        g = max(g - i * 1, 1)
-        b = max(b - i * 1, 0)
-        # print(f"{(r,g,b)}")
-        if (r, g, b) > (0, 0, 0):
-            render(seg, (r, g, b))
-    render(SNAKE_SEGS[0], SNAKE_HEAD)
-
-
-def move_snake():
-    old_head = SNAKE_SEGS[0]
-    new_head = (
-        (old_head[0] + SNAKE_DIRECTION[0]) % 8,
-        (old_head[1] + SNAKE_DIRECTION[1]) % 8,
-    )
-    SNAKE_SEGS.insert(0, new_head)
-    if new_head != APPLE_POS:
-        SNAKE_SEGS.pop(-1)
-    pass
-
-
-def turn_snake():
-    (x, y) = SNAKE_DIRECTION
-    return (y, x)
-
-
-def seek(old_dir, apple_pos, head_pos):  # -> [int, int]
-    dist_x = apple_pos[0] - head_pos[0]
-    dist_y = apple_pos[1] - head_pos[1]
-
-    new_dir = old_dir
-
-    if abs(dist_x) > abs(dist_y):
-        if dist_x > 0:
-            new_dir = (1, 0)
+        if abs(dist_x) > abs(dist_y):
+            new_dir = (1, 0) if dist_x > 0 else (-1, 0)
+        elif abs(dist_x) < abs(dist_y):
+            new_dir = (0, 1) if dist_y > 0 else (0, -1)
         else:
-            new_dir = (-1, 0)
+            return old_dir
 
-    elif abs(dist_x) < abs(dist_y):
-        if dist_y > 0:
-            new_dir = (0, 1)
-        else:
-            new_dir = (0, -1)
+        # Prevent reversing direction (180° turn)
+        if new_dir == (-old_dir[0], -old_dir[1]):
+            return old_dir
 
-    if (
-        old_dir[0] == new_dir[0] == 0 or old_dir[1] == new_dir[1] == 0
-    ) and old_dir != new_dir:
-        return old_dir
+        return new_dir
 
-    return new_dir
+    def place_random_apple(self):
+        all_fields = [(x, y) for x in range(BOARD_SIZE) for y in range(BOARD_SIZE)]
+        free_fields = [f for f in all_fields if f not in self.segments]
+        self.apple_pos = random.choice(free_fields)
 
+    def check_rules(self):
+        if self.tongue in self.segments[1:]:
+            self.direction = self.turned()
 
-def place_random_new_apple():
-    global APPLE_POS
-    # APPLE_POS = (random.randrange(0, 7), random.randrange(0, 7))
+        if self.head in self.segments[1:]:
+            self.running = False
+            pixels.fill(BLACK)
 
-    all_fields = [(x, y) for x in range(7) for y in range(7)]
-    free_field = list(filter(lambda f: f not in SNAKE_SEGS, all_fields))
-    APPLE_POS = random.choice(free_field)
+        if self.head == self.apple_pos:
+            self.apple_count -= 1
+            if self.apple_count > 0:
+                self.place_random_apple()
+            else:
+                self.apple_pos = None
 
+    def step(self):
+        pixels.fill(BACKGROUND)
+        time.sleep(self.sleep_time)
+        self.render_snake()
+        self.render_apple()
 
-def snake_head():
-    return SNAKE_SEGS[0]
+        if self.apple_count > 0:
+            self.move()
+            self.direction = self.seek(self.apple_pos)
 
+        if int(time.monotonic()) % 10 == 0:
+            self.apple_count += 1
+            if self.apple_pos is None:
+                self.place_random_apple()
 
-def snake_tongue():
-    (px, py) = SNAKE_SEGS[0]
-    (dx, dy) = SNAKE_DIRECTION
-    return (px + dx, py + dy)
-
-
-def check_game_rules():
-    global RUNNING
-    global SNAKE_SEGS
-    global SNAKE_DIRECTION
-    global APPLE_COUNT
-    global APPLE_POS
-
-    if snake_tongue() in SNAKE_SEGS[1:]:
-        SNAKE_DIRECTION = turn_snake()
-
-    if snake_head() in SNAKE_SEGS[1:]:
-        # RUNNING = False
-        # clear()
+        display.numbers(self.apple_count, len(self.segments))
         pixels.show()
-        SNAKE_SEGS = SNAKE_SEGS[-3:-1]
+        self.check_rules()
 
-    if snake_head() == APPLE_POS:
-        APPLE_COUNT = APPLE_COUNT - 1
-        if APPLE_COUNT > 0:
-            place_random_new_apple()
-        else:
-            APPLE_POS = None
+    def run(self):
+        while self.running:
+            self.step()
+        self.reset()
 
+    def reset(self):
+        self.segments = self.segments[:3]
+        self.direction = START_DIRECTION
+        self.running = True
 
-try:
-    while True:
-        while RUNNING:
-            # led.value = not led.value
-            pixels.fill(BACKGROUND)
-            time.sleep(0.1)
-            # time.sleep(0.6)
-            render_snake()
-            render_apple()
-            if APPLE_COUNT > 0:
-                move_snake()
-                SNAKE_DIRECTION = seek(SNAKE_DIRECTION, APPLE_POS, SNAKE_SEGS[0])
-
-            if int(time.monotonic()) % 10 == 0:
-                APPLE_COUNT = APPLE_COUNT + 1
-                if APPLE_POS is None:
-                    place_random_new_apple()
-
-            # display.number(len(SNAKE_SEGS))
-            display.numbers(APPLE_COUNT, len(SNAKE_SEGS))
-            # display.number(int(time.monotonic()))
-            # display.numbers(SNAKE_DIRECTION[0], SNAKE_DIRECTION[1])
-            pixels.show()
-
-            check_game_rules()
+    def reset2(self):
         time.sleep(0.3)
-        clear()
+        pixels.fill(BLACK)
         pixels.show()
         time.sleep(0.3)
         display.scroll("game over")
-        SNAKE_SEGS = START_SNAKE[:]
-        SNAKE_DIRECTION = START_DIRECTION
-        RUNNING = True
+        self.segments = START_SNAKE[:]
+        self.direction = START_DIRECTION
+        self.running = True
 
 
+game = Snake()
+
+try:
+    while True:
+        game.run()
 finally:
     display.show("    ")
-    pass
